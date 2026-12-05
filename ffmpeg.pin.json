@@ -1,0 +1,7 @@
+{
+  "version": "8.1.2",
+  "url": "https://github.com/GyanD/codexffmpeg/releases/download/8.1.2/ffmpeg-8.1.2-essentials_build.zip",
+  "sha256": "db580001caa24ac104c8cb856cd113a87b0a443f7bdf47d8c12b1d740584a2ec",
+  "license": "GPL-3.0",
+  "note": "SHA-256 is the asset digest published by the GitHub releases API for GyanD/codexffmpeg tag 8.1.2."
+}

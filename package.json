@@ -1,0 +1,21 @@
+{
+  "name": "clip-tool",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Windows game clipping app (milestone 1: capture spike)",
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "npm run build && node --test dist/test/args.test.js dist/test/monitors.test.js dist/test/encoders.test.js",
+    "fetch-ffmpeg": "npm run build && node dist/src/tools/fetch-ffmpeg.js",
+    "spike": "npm run build && node dist/src/tools/spike.js",
+    "analyze": "npm run build && node dist/src/tools/analyze.js",
+    "measure": "npm run build && node dist/src/tools/measure.js"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "typescript": "^5.6.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
