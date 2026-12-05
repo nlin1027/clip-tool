@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Clip Tool</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div>
+      <h1 id="state">Loading</h1>
+      <p id="detail"></p>
+    </div>
+    <div class="actions">
+      <button id="toggle" type="button">Start recording</button>
+      <button id="save" type="button">Save clip</button>
+    </div>
+  </header>
+
+  <ul id="warnings"></ul>
+  <p id="error" role="alert" hidden></p>
+
+  <form id="settings">
+    <fieldset>
+      <legend>Capture (changing these restarts the recorder and empties the buffer)</legend>
+      <label>Resolution
+        <select id="resolution">
+          <option value="720p">720p</option>
+          <option value="1080p">1080p</option>
+          <option value="1440p">1440p</option>
+          <option value="native">Native</option>
+        </select>
+      </label>
+      <label>Frame rate
+        <select id="fps"><option value="30">30 fps</option><option value="60">60 fps</option></select>
+      </label>
+      <label>Clip length (seconds, 15 to 600)
+        <input id="clipSeconds" type="number" min="15" max="600" step="1">
+      </label>
+      <label>Video bitrate (Mbps)
+        <input id="bitrate" type="number" min="0.5" max="100" step="0.5">
+      </label>
+      <p class="hint" id="estimate"></p>
+      <label>Encoder <select id="encoder"></select></label>
+      <label>Monitor <select id="monitor"></select></label>
+      <p class="hint" id="output"></p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Audio (also restarts the recorder)</legend>
+      <label class="check"><input id="systemAudio" type="checkbox"> Record system audio</label>
+      <label>Microphone <select id="microphone"></select></label>
+      <details>
+        <summary>Advanced</summary>
+        <label>A/V offset (ms, positive delays the sound)
+          <input id="audioOffsetMs" type="number" min="-2000" max="2000" step="1">
+        </label>
+      </details>
+      <button id="refresh" type="button">Check monitors, microphones and encoders again</button>
+    </fieldset>
+
+    <fieldset>
+      <legend>Saving</legend>
+      <div class="row">
+        <span>Clips folder <code id="folder"></code></span>
+        <span><button id="chooseFolder" type="button">Change...</button> <button id="openFolder" type="button">Open</button></span>
+      </div>
+      <div class="row">
+        <span>Save-clip hotkey <kbd id="hotkey"></kbd></span>
+        <button id="changeHotkey" type="button">Change...</button>
+      </div>
+      <label class="check"><input id="saveSound" type="checkbox"> Play a sound when a clip is saved or fails</label>
+      <label class="check"><input id="notification" type="checkbox"> Also show a Windows notification</label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Startup</legend>
+      <label class="check"><input id="startWithWindows" type="checkbox"> Start with Windows (in the tray)</label>
+      <label class="check"><input id="recordOnLaunch" type="checkbox"> Start recording on launch</label>
+    </fieldset>
+  </form>
+
+  <section>
+    <h2>Messages</h2>
+    <ul id="notices"></ul>
+    <div class="row">
+      <code id="logFile"></code>
+      <button id="openLog" type="button">Open log</button>
+    </div>
+    <p class="hint">Closing this window keeps Clip Tool running in the tray.</p>
+  </section>
+
+  <script src="renderer.js"></script>
+</body>
+</html>

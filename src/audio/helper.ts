@@ -1,5 +1,5 @@
 /** Starts and supervises the native audio helper (native\audio-helper.cpp). */
-import { spawn, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import * as path from "node:path";
 import { performance } from "node:perf_hooks";
@@ -17,14 +17,30 @@ export function locateNative(name: "audio-helper" | "stimulus", override = proce
   return file;
 }
 
-export function listCaptureDevices(exe: string): AudioDevice[] {
-  const r = spawnSync(exe, ["--list-devices"], { encoding: "utf8", timeout: 20000, windowsHide: true });
-  const messages = (r.stdout ?? "").split(/\r?\n/).map(parseAudioLine);
-  if (r.status !== 0 || !messages.some((m) => m?.type === "done")) {
-    const reason = messages.map((m) => (m?.type === "error" ? m.message : "")).join("") || r.error?.message || r.stderr;
-    throw new Error(`could not list capture devices (${r.status}): ${reason}`);
+function parseDeviceList(status: number | string | null, stdout: string, failure: string): AudioDevice[] {
+  const messages = stdout.split(/\r?\n/).map(parseAudioLine);
+  if (status !== 0 || !messages.some((m) => m?.type === "done")) {
+    const reason = messages.map((m) => (m?.type === "error" ? m.message : "")).join("") || failure;
+    throw new Error(`could not list capture devices (${status}): ${reason}`);
   }
   return messages.flatMap((m) => (m?.type === "device" ? [m.device] : []));
+}
+
+export function listCaptureDevices(exe: string): AudioDevice[] {
+  const r = spawnSync(exe, ["--list-devices"], { encoding: "utf8", timeout: 20000, windowsHide: true });
+  return parseDeviceList(r.status, r.stdout ?? "", r.error?.message || r.stderr);
+}
+
+export function listCaptureDevicesAsync(exe: string): Promise<AudioDevice[]> {
+  return new Promise((resolve, reject) => {
+    execFile(exe, ["--list-devices"], { encoding: "utf8", timeout: 20000, windowsHide: true }, (error, stdout, stderr) => {
+      try {
+        resolve(parseDeviceList(error ? (error.code ?? null) : 0, stdout, error?.message || stderr));
+      } catch (e) {
+        reject(e);
+      }
+    });
+  });
 }
 
 export interface AudioProcess {

@@ -12,10 +12,17 @@ import { randomId } from "../buffer/sessionDir";
 import { SegmentStore } from "../buffer/store";
 import { RunFactory, RunHandle } from "../supervisor/supervisor";
 import { AudioInput, buildBufferArgs, CaptureOptions, Encoder } from "./args";
-import { enumerateMonitorsAsync, selectPrimary } from "./monitors";
+import { enumerateMonitorsAsync, Monitor } from "./monitors";
+import { chooseMonitor, MonitorPreference, OutputSize, outputSize, Resolution } from "./target";
 
 /** Monotonic seconds; the same clock for segment arrivals and key presses. */
 export const clock = (): number => performance.now() / 1000;
+
+/** What a run actually captures. */
+export interface CaptureTarget extends OutputSize {
+  monitor: Monitor;
+  fellBack: boolean;
+}
 
 export interface CaptureConfig {
   ffmpeg: string;
@@ -23,9 +30,12 @@ export interface CaptureConfig {
   encoder: Encoder;
   /** Whether this build's gfxcapture accepts hmonitor=. */
   byHandle: boolean;
-  resolution: "native" | { width: number; height: number };
+  resolution: Resolution;
   fps: number;
   bitrateKbps: number;
+  /** Absent or null: the primary monitor. */
+  monitor?: MonitorPreference | null;
+  onTarget?: (target: CaptureTarget) => void;
   /** Absent, or with every source off: video only. */
   audio?: AudioSources & { helper: string; offsetMs: number };
 }
@@ -35,11 +45,11 @@ export function captureFactory(
 ): RunFactory {
   return async (runId, onSegment) => {
     // Resolved on every start: handles and sizes change with the display setup.
-    const primary = selectPrimary(await enumerateMonitorsAsync());
-    const size = config.resolution === "native"
-      ? { width: primary.width - (primary.width % 2), height: primary.height - (primary.height % 2) }
-      : config.resolution;
-    const monitor: CaptureOptions["monitor"] = config.byHandle ? { hmonitor: primary.hmonitor } : { index: primary.index };
+    const chosen = chooseMonitor(await enumerateMonitorsAsync(), config.monitor);
+    const size = outputSize(config.resolution, chosen.monitor);
+    config.onTarget?.({ ...size, ...chosen });
+    const monitor: CaptureOptions["monitor"] = config.byHandle
+      ? { hmonitor: chosen.monitor.hmonitor } : { index: chosen.monitor.index };
     const sound = config.audio && audioEnabled(config.audio) ? config.audio : undefined;
     const input: AudioInput | undefined = sound
       ? { pipe: audioPipeName(randomId()), t0Us: Date.now() * 1000, offsetMs: sound.offsetMs }
@@ -56,7 +66,7 @@ export function captureFactory(
       : null;
     try {
       store.startRun(runId, `${size.width}x${size.height}@${config.fps}${audio ? AUDIO_FORMAT : ""}`);
-      log(`run ${runId}: monitor ${JSON.stringify(primary)}\n${config.ffmpeg} ${JSON.stringify(args)}`);
+      log(`run ${runId}: monitor ${JSON.stringify(chosen.monitor)}\n${config.ffmpeg} ${JSON.stringify(args)}`);
       return startRun(runId, config, args, store, onSegment, log, audio);
     } catch (e) {
       await audio?.stop();

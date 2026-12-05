@@ -3,6 +3,7 @@
 //
 //   audio-helper --list-devices
 //   audio-helper --self-test
+//   audio-helper --tone=ok|fail          plays a short notification sound and exits; opens no window
 //   audio-helper --pipe=\\.\pipe\NAME --t0-us=UNIXMICROS --parent=PID --system=on|off --mic=off|default|ID
 //
 // stdout: one JSON object per line. stdin: "quit". Also exits when stdin closes, the parent process
@@ -11,6 +12,7 @@
 #include "timeline.h"
 #include <deque>
 #include <math.h>
+#include <mmsystem.h>
 #include <stdlib.h>
 
 // How far behind real time the stream runs, to give devices time to deliver.
@@ -333,6 +335,34 @@ static int selfTest() {
     return ok ? 0 : 1;
 }
 
+static void append(std::string &out, uint32_t value, int bytes) {
+    for (int i = 0; i < bytes; i++) out += (char)((value >> (8 * i)) & 0xff);
+}
+
+// A short, quiet two-note sound built in memory: rising for success, falling for failure.
+static int playTone(bool ok) {
+    const int rate = 22050;
+    const int notes[2] = { ok ? 880 : 330, ok ? 1320 : 262 };
+    const int perNote = rate * (ok ? 90 : 180) / 1000;
+    const uint32_t bytes = 2 * perNote * 2;
+    std::string wave = "RIFF";
+    append(wave, 36 + bytes, 4);
+    wave += "WAVEfmt ";
+    append(wave, 16, 4); append(wave, 1, 2); append(wave, 1, 2);
+    append(wave, rate, 4); append(wave, rate * 2, 4); append(wave, 2, 2); append(wave, 16, 2);
+    wave += "data";
+    append(wave, bytes, 4);
+    for (int n = 0; n < 2; n++) {
+        for (int i = 0; i < perNote; i++) {
+            double fade = (i < perNote - i ? i : perNote - i) / (rate * 0.01);
+            if (fade > 1) fade = 1;
+            int16_t sample = (int16_t)(sin(6.283185307179586 * notes[n] * i / rate) * 5000 * fade);
+            append(wave, (uint16_t)sample, 2);
+        }
+    }
+    return PlaySoundA(wave.data(), NULL, SND_MEMORY | SND_SYNC | SND_NODEFAULT) ? 0 : 1;
+}
+
 static std::string sourceStatus(Source *s) {
     if (!s) return "null";
     char b[200];
@@ -424,6 +454,8 @@ int main() {
     std::vector<std::wstring> args = commandLine();
     std::wstring unused;
     if (option(args, L"self-test", unused)) return selfTest();
+    std::wstring tone;
+    if (option(args, L"tone", tone)) return playTone(tone != L"fail");
 
     HRESULT hr = CoInitializeEx(NULL, COINIT_MULTITHREADED);
     IMMDeviceEnumerator *devices = NULL;

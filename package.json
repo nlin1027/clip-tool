@@ -2,10 +2,13 @@
   "name": "clip-tool",
   "version": "0.1.0",
   "private": true,
-  "description": "Windows game clipping app (milestone 1: capture spike)",
+  "description": "Windows game clipping app",
+  "main": "dist/src/app/main.js",
   "scripts": {
-    "build": "tsc -p .",
-    "test": "npm run build && node --test dist/test/args.test.js dist/test/monitors.test.js dist/test/encoders.test.js dist/test/buffer.test.js dist/test/saver.test.js dist/test/supervisor.test.js dist/test/cli.test.js dist/test/audio.test.js",
+    "build": "tsc -p . && node dist/src/tools/copy-assets.js",
+    "start": "npm run build && electron .",
+    "test": "npm run build && node --test dist/test/args.test.js dist/test/monitors.test.js dist/test/encoders.test.js dist/test/buffer.test.js dist/test/saver.test.js dist/test/supervisor.test.js dist/test/cli.test.js dist/test/audio.test.js dist/test/settings.test.js dist/test/app.test.js dist/test/service.test.js",
+    "verify-app": "npm run build && node dist/src/tools/verifyApp.js",
     "build-helper": "npm run build && node dist/src/tools/build-helper.js",
     "avsync": "npm run build && node dist/src/tools/avsync.js",
     "record": "npm run build && node dist/src/cli/record.js",
@@ -16,7 +19,8 @@
     "measure": "npm run build && node dist/src/tools/measure.js"
   },
   "devDependencies": {
-    "@types/node": "^20.14.0",
+    "@types/node": "^24.0.0",
+    "electron": "45.4.1",
     "typescript": "^5.6.0"
   },
   "engines": {
