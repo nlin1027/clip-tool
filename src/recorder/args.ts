@@ -101,6 +101,33 @@ export function buildCaptureArgs(o: CaptureOptions): string[] {
   ];
 }
 
+/**
+ * Endless capture into MPEG-TS segments, one per keyframe interval. `output` is the segment file
+ * pattern, relative to FFmpeg's working directory. Each finished segment is announced on stdout.
+ */
+export function buildBufferArgs(o: Omit<CaptureOptions, "durationSeconds">): string[] {
+  validateOptions(o);
+  return [
+    "-hide_banner",
+    "-loglevel", "warning",
+    "-nostats",
+    "-filter_complex", buildFilterGraph(o),
+    "-map", "[v]",
+    ...encoderArgs(o),
+    ...colorTagArgs(),
+    "-f", "segment",
+    "-segment_format", "mpegts",
+    // Keeps the unfinished segment on disk current, so it survives a crash.
+    "-segment_format_options", "flush_packets=1",
+    "-segment_time", String(o.keyframeSeconds),
+    // Tolerates timestamp rounding, so that the cut lands on the forced keyframe.
+    "-segment_time_delta", (0.5 / o.fps).toFixed(6),
+    "-segment_list", "pipe:1",
+    "-segment_list_type", "csv",
+    o.output,
+  ];
+}
+
 /** Short synthetic encode used to find out whether a hardware encoder really works. */
 export function buildEncoderTestArgs(encoder: Encoder): string[] {
   return [
