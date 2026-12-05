@@ -1,7 +1,8 @@
 /** Pure FFmpeg argument building. No I/O here. */
 
 export type Pipeline = "gfxcapture" | "ddagrab";
-export type Encoder = "h264_nvenc" | "h264_amf" | "h264_qsv";
+/** libx264 is software: only ever used when explicitly chosen. */
+export type Encoder = "h264_nvenc" | "h264_amf" | "h264_qsv" | "libx264";
 
 export interface CaptureOptions {
   pipeline: Pipeline;
@@ -70,9 +71,20 @@ export function validateOptions(o: CaptureOptions): void {
   if (o.durationSeconds !== undefined && !(o.durationSeconds > 0)) {
     throw new Error("durationSeconds must be positive");
   }
-  if (o.encoder === "h264_qsv") {
-    throw new Error("QSV capture is not implemented (no Intel GPU to verify it on); refusing to fall back");
+  if (o.pipeline !== "gfxcapture" && (o.encoder === "h264_qsv" || o.encoder === "libx264")) {
+    throw new Error(`${o.encoder} is only supported with gfxcapture`);
   }
+}
+
+/**
+ * What the encoder needs between capture and itself. NVENC and AMF take gfxcapture's D3D11 frames.
+ * Quick Sync (untested: no Intel GPU here) maps them into QSV and converts to NV12 on the GPU.
+ * Software encoding is the one case that copies frames to system memory and converts them on the CPU.
+ */
+function encoderInput(encoder: Encoder): string {
+  if (encoder === "h264_qsv") return "hwmap=derive_device=qsv,format=qsv,scale_qsv=format=nv12,";
+  if (encoder === "libx264") return "hwdownload,format=bgra,format=yuv420p,";
+  return "";
 }
 
 /** Metadata only: describes the BT.601 limited-range YUV that NVENC produces from BGRA. */
@@ -84,7 +96,7 @@ export function buildFilterGraph(o: CaptureOptions, audio?: AudioInput): string 
     const clock = audio ? `${videoClockFilter(audio.t0Us)},` : "";
     return (
       `gfxcapture=${selector}:max_framerate=${o.fps}:width=${o.width}:height=${o.height}` +
-      `:resize_mode=scale_aspect,${clock}fps=${o.fps},${COLOR_PARAMS}[v]`
+      `:resize_mode=scale_aspect,${clock}fps=${o.fps},${encoderInput(o.encoder)}${COLOR_PARAMS}[v]`
     );
   }
   if (audio) throw new Error("audio is only supported with gfxcapture");
@@ -105,10 +117,14 @@ export function encoderArgs(o: CaptureOptions): string[] {
   switch (o.encoder) {
     case "h264_nvenc":
       return ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "cbr", ...common, "-forced-idr", "1", ...forced];
+    // Untested on hardware: AMF does not load on the development PC.
     case "h264_amf":
-      return ["-c:v", "h264_amf", "-rc", "cbr", ...common, ...forced];
+      return ["-c:v", "h264_amf", "-usage", "transcoding", "-quality", "speed", "-rc", "cbr", ...common, ...forced];
+    // Untested on hardware: no Intel GPU on the development PC.
     case "h264_qsv":
-      throw new Error("QSV capture is not implemented");
+      return ["-c:v", "h264_qsv", "-preset", "veryfast", ...common, "-forced_idr", "1", ...forced];
+    case "libx264":
+      return ["-c:v", "libx264", "-preset", "veryfast", ...common, "-sc_threshold", "0", "-forced-idr", "1", ...forced];
   }
 }
 

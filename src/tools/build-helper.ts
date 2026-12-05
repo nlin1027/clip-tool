@@ -20,7 +20,7 @@ function main(): void {
   }
   mkdirSync(HELPER_DIR, { recursive: true });
   const targets: [string, string, string[]][] = [
-    ["audio-helper", "audio-helper.cpp", ["-lole32", "-lavrt", "-luuid", "-lshell32"]],
+    ["audio-helper", "audio-helper.cpp", ["-lole32", "-lavrt", "-luuid", "-lshell32", "-lwinmm"]],
     ["stimulus", "stimulus.cpp", ["-lole32", "-luuid", "-lshell32", "-luser32", "-lgdi32", "-lwinmm"]],
   ];
   for (const [name, source, libs] of targets) {

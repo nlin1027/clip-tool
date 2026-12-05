@@ -32,10 +32,24 @@ test("ddagrab needs an output index and never downloads frames", () => {
   assert.doesNotMatch(graph, /hwdownload/);
 });
 
-test("invalid options and QSV are rejected", () => {
+test("invalid options are rejected", () => {
   assert.throws(() => buildCaptureArgs({ ...base, width: 1281 }));
   assert.throws(() => buildCaptureArgs({ ...base, fps: Number.NaN }));
-  assert.throws(() => buildCaptureArgs({ ...base, encoder: "h264_qsv" }), /not implemented/);
+  for (const encoder of ["h264_qsv", "libx264"] as const) {
+    assert.throws(() => buildCaptureArgs({ ...base, encoder, pipeline: "ddagrab", monitor: { index: 0 } }), /gfxcapture/);
+  }
+});
+
+test("only software encoding reads frames back; every encoder gets 1 s keyframes", () => {
+  for (const encoder of ["h264_nvenc", "h264_amf", "h264_qsv", "libx264"] as const) {
+    const graph = buildFilterGraph({ ...base, encoder });
+    assert.equal(/hwdownload/.test(graph), encoder === "libx264", encoder);
+    assert.doesNotMatch(graph, /,scale=/);
+    const args = buildCaptureArgs({ ...base, encoder });
+    assert.equal(valueOf(args, "-c:v"), encoder);
+    assert.equal(valueOf(args, "-g"), "30");
+  }
+  assert.match(buildFilterGraph({ ...base, encoder: "h264_qsv" }), /hwmap=derive_device=qsv,format=qsv/);
 });
 
 test("ffprobe summary reports keyframe spacing and missing color tags", () => {
