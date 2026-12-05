@@ -55,6 +55,7 @@ export class Controller {
   private announcedFallback = false;
   private notices: Notice[] = [];
   private readonly listeners = new Set<() => void>();
+  private readonly savedListeners = new Set<() => void>();
   private readonly returned = new ReturnDetector();
   /** Probing and settings changes happen one at a time. */
   private queue: Promise<unknown> = Promise.resolve();
@@ -91,6 +92,16 @@ export class Controller {
 
   onChange(listener: () => void): void {
     this.listeners.add(listener);
+  }
+
+  onClipSaved(listener: () => void): void {
+    this.savedListeners.add(listener);
+  }
+
+  /** True while capture is running or about to. */
+  get recording(): boolean {
+    const state = this.service?.status().state;
+    return state === "recording" || state === "starting" || state === "restarting";
   }
 
   /** Loads the settings, registers the hotkey, probes the machine and, if wanted, starts recording. */
@@ -393,6 +404,7 @@ export class Controller {
     this.note("info", text);
     if (!r.complete) this.hooks.say("WARNING: capture was not delivering at the press; the clip ends at the last finished footage");
     this.alert("saved", "Clip saved", text);
+    this.savedListeners.forEach((l) => l());
   }
 
   private alert(kind: "saved" | "failed", title: string, body: string): void {

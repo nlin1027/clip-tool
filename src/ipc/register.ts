@@ -1,8 +1,12 @@
 /** The main process's side of the window interface. Every request is checked for origin and shape. */
 import { BrowserWindow, ipcMain, IpcMainInvokeEvent } from "electron";
 import type { Controller } from "../app/controller";
+import type { Library } from "../library/library";
 import { Channel, CHANNELS, Result } from "./contract";
-import { expectArguments, isAppPage, validateBoolean, validateKeyPress, validatePatch } from "./validate";
+import {
+  expectArguments, isAppPage, validateBoolean, validateClipId, validateClipIds, validateClipTitle, validateKeyPress,
+  validatePatch, validateQuery,
+} from "./validate";
 
 export interface IpcActions {
   chooseFolder(window: BrowserWindow): Promise<Result>;
@@ -10,7 +14,9 @@ export interface IpcActions {
   openLog(): Promise<Result>;
 }
 
-export function registerIpc(controller: Controller, window: () => BrowserWindow | null, page: string, actions: IpcActions): void {
+export function registerIpc(
+  controller: Controller, library: Library, window: () => BrowserWindow | null, page: string, actions: IpcActions,
+): void {
   const trusted = (event: IpcMainInvokeEvent): BrowserWindow => {
     const w = window();
     const frame = event.senderFrame;
@@ -44,4 +50,9 @@ export function registerIpc(controller: Controller, window: () => BrowserWindow 
   handle(CHANNELS.openFolder, 0, () => actions.openFolder());
   handle(CHANNELS.openLog, 0, () => actions.openLog());
   handle(CHANNELS.refreshDevices, 0, () => controller.refreshDevices(true));
+  handle(CHANNELS.listClips, 1, ([query]) => library.list(validateQuery(query)));
+  handle(CHANNELS.wantThumbnails, 1, ([ids]) => library.want(validateClipIds(ids)));
+  handle(CHANNELS.renameClip, 2, ([id, name]) => library.rename(validateClipId(id), validateClipTitle(name)));
+  handle(CHANNELS.deleteClip, 1, ([id]) => library.remove(validateClipId(id)));
+  handle(CHANNELS.revealClip, 1, ([id]) => library.reveal(validateClipId(id)));
 }

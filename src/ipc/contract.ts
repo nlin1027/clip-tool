@@ -16,6 +16,13 @@ export const CHANNELS = {
   openFolder: "folder:open",
   openLog: "log:open",
   refreshDevices: "devices:refresh",
+  listClips: "library:list",
+  wantThumbnails: "library:visible",
+  renameClip: "library:rename",
+  deleteClip: "library:delete",
+  revealClip: "library:reveal",
+  library: "library:changed",
+  clip: "library:clip",
 } as const;
 
 export type Channel = (typeof CHANNELS)[keyof typeof CHANNELS];
@@ -72,6 +79,42 @@ export interface SaveReply extends Result {
   path?: string;
 }
 
+/** One clip in the grid. The window never learns or sends file paths for access; it uses `id`. */
+export interface ClipItem {
+  id: string;
+  /** The file name without `.mp4`. */
+  name: string;
+  /** Unix time in milliseconds. */
+  modified: number;
+  size: number;
+  /** Null until read, and for files that cannot be read. */
+  duration: number | null;
+  width: number;
+  height: number;
+  state: "pending" | "ready" | "unreadable";
+  /** A `clip-media:` URL, or null if there is no picture. */
+  thumbnail: string | null;
+  /** A `clip-media:` URL. */
+  video: string;
+}
+
+export interface LibraryView {
+  /** Those matching the search, newest first. */
+  clips: ClipItem[];
+  /** How many there are without the search. */
+  total: number;
+  problem: string | null;
+}
+
+export interface RenameReply extends Result {
+  clip?: ClipItem;
+}
+
+export interface DeleteReply extends Result {
+  /** False if the user cancelled, or on failure. */
+  deleted: boolean;
+}
+
 export interface ClipApi {
   getView(): Promise<AppView>;
   onView(listener: (view: AppView) => void): void;
@@ -85,4 +128,11 @@ export interface ClipApi {
   openFolder(): Promise<Result>;
   openLog(): Promise<Result>;
   refreshDevices(): Promise<Result>;
+  listClips(query: string): Promise<LibraryView>;
+  onLibrary(listener: () => void): void;
+  onClip(listener: (clip: ClipItem) => void): void;
+  wantThumbnails(ids: string[]): Promise<Result>;
+  renameClip(id: string, name: string): Promise<RenameReply>;
+  deleteClip(id: string): Promise<DeleteReply>;
+  revealClip(id: string): Promise<Result>;
 }

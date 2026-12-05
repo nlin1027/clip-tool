@@ -28,3 +28,28 @@ kbd { background: #26282d; border: 1px solid #454850; border-radius: 4px; paddin
 #notices li { border-bottom: 1px solid #2a2c31; padding: 4px 0; white-space: pre-wrap; word-break: break-word; }
 #notices li[data-level="warning"] { color: #f5c542; }
 #notices li[data-level="error"] { color: #ff7b7b; }
+
+[hidden] { display: none !important; }
+nav { display: flex; gap: 4px; border-bottom: 1px solid #34363c; margin: 10px 0 12px; }
+nav button { border-bottom: 0; border-radius: 6px 6px 0 0; background: transparent; }
+nav button[aria-selected="true"] { background: #34363c; }
+input[type="search"] { flex: 1; font: inherit; color: inherit; background: #26282d; border: 1px solid #454850; border-radius: 5px; padding: 5px 10px; }
+#libraryError, #playerError, .cardError { background: #4a1818; border: 1px solid #b04141; border-radius: 5px; padding: 6px 8px; margin: 6px 0; white-space: pre-wrap; }
+#player { position: sticky; top: 0; z-index: 1; background: #17181b; padding: 4px 0 10px; }
+#playerName { word-break: break-all; }
+video { display: block; width: 100%; max-height: 55vh; background: #000; }
+#grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-top: 8px; align-items: start; }
+#gridEnd { height: 1px; }
+.card { background: #1f2024; border: 1px solid #34363c; border-radius: 6px; overflow: hidden; padding-bottom: 8px; content-visibility: auto; contain-intrinsic-size: auto 240px; }
+.card[data-playing="true"] { border-color: #6ea8fe; }
+.thumb { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; padding: 0; border: 0; border-radius: 0; background: #0c0d0f; }
+.thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.thumb .placeholder { color: #a9acb4; font-size: 12px; }
+.thumb .duration { position: absolute; right: 6px; bottom: 6px; background: rgba(0, 0, 0, 0.75); border-radius: 3px; padding: 0 5px; font-size: 12px; }
+.card .title, .card .meta, .card .cardActions { margin: 6px 8px 0; }
+.card .name { display: block; word-break: break-word; cursor: text; }
+.card .title input { width: 100%; font: inherit; color: inherit; background: #26282d; border: 1px solid #6ea8fe; border-radius: 4px; padding: 2px 6px; }
+.card .meta { color: #a9acb4; font-size: 12px; }
+.cardActions { display: flex; flex-wrap: wrap; gap: 4px; }
+.cardActions button { font-size: 12px; padding: 2px 8px; }
+.cardError { margin: 6px 8px 0; font-size: 12px; }

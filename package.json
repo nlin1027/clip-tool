@@ -7,7 +7,7 @@
   "scripts": {
     "build": "tsc -p . && node dist/src/tools/copy-assets.js",
     "start": "npm run build && electron .",
-    "test": "npm run build && node --test dist/test/args.test.js dist/test/monitors.test.js dist/test/encoders.test.js dist/test/buffer.test.js dist/test/saver.test.js dist/test/supervisor.test.js dist/test/cli.test.js dist/test/audio.test.js dist/test/settings.test.js dist/test/app.test.js dist/test/service.test.js",
+    "test": "npm run build && node --test dist/test/args.test.js dist/test/monitors.test.js dist/test/encoders.test.js dist/test/buffer.test.js dist/test/saver.test.js dist/test/supervisor.test.js dist/test/cli.test.js dist/test/audio.test.js dist/test/settings.test.js dist/test/app.test.js dist/test/service.test.js dist/test/library.test.js",
     "verify-app": "npm run build && node dist/src/tools/verifyApp.js",
     "build-helper": "npm run build && node dist/src/tools/build-helper.js",
     "avsync": "npm run build && node dist/src/tools/avsync.js",
