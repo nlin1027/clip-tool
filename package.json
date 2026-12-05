@@ -5,7 +5,9 @@
   "description": "Windows game clipping app (milestone 1: capture spike)",
   "scripts": {
     "build": "tsc -p .",
-    "test": "npm run build && node --test dist/test/args.test.js dist/test/monitors.test.js dist/test/encoders.test.js",
+    "test": "npm run build && node --test dist/test/args.test.js dist/test/monitors.test.js dist/test/encoders.test.js dist/test/buffer.test.js dist/test/saver.test.js dist/test/supervisor.test.js dist/test/cli.test.js",
+    "record": "npm run build && node dist/src/cli/record.js",
+    "verify": "npm run build && node dist/src/tools/verify.js",
     "fetch-ffmpeg": "npm run build && node dist/src/tools/fetch-ffmpeg.js",
     "spike": "npm run build && node dist/src/tools/spike.js",
     "analyze": "npm run build && node dist/src/tools/analyze.js",

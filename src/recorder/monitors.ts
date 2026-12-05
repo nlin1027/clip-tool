@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 
 export interface Monitor {
   /** Position in EnumDisplayMonitors order. */
@@ -66,12 +66,29 @@ public static class Mon {
 [Mon]::Json()
 `;
 
+const enumArgs = (): string[] => [
+  "-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(ENUM_SCRIPT, "utf16le").toString("base64"),
+];
+
 export function enumerateMonitors(): Monitor[] {
-  const encoded = Buffer.from(ENUM_SCRIPT, "utf16le").toString("base64");
-  const out = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], {
+  const out = execFileSync("powershell.exe", enumArgs(), {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
     timeout: 30000,
   });
   return parseMonitorJson(out);
+}
+
+/** For use while recording: does not block the event loop that times segments and key presses. */
+export function enumerateMonitorsAsync(): Promise<Monitor[]> {
+  return new Promise((resolve, reject) => {
+    execFile("powershell.exe", enumArgs(), { encoding: "utf8", timeout: 30000, windowsHide: true }, (error, stdout) => {
+      if (error) return reject(error);
+      try {
+        resolve(parseMonitorJson(stdout));
+      } catch (e) {
+        reject(e);
+      }
+    });
+  });
 }
