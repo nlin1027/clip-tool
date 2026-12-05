@@ -2,6 +2,8 @@
 import { mkdirSync, unlinkSync } from "node:fs";
 import * as path from "node:path";
 import { createInterface } from "node:readline";
+import { listCaptureDevices, locateNative } from "../audio/helper";
+import { audioEnabled } from "../audio/protocol";
 import { cleanStaleSessions, createSessionDir, defaultBufferRoot, removeSessionDir } from "../buffer/sessionDir";
 import { SegmentStore } from "../buffer/store";
 import { BoundedLog } from "../log";
@@ -9,6 +11,7 @@ import { DesktopEvent } from "../platform/hotkey";
 import { videosFolder } from "../platform/knownFolders";
 import { acquireLock, lockName } from "../platform/singleInstance";
 import { WinHelper } from "../platform/winHelper";
+import { AUDIO_KBPS } from "../recorder/args";
 import { captureFactory, clock } from "../recorder/captureRun";
 import { chooseEncoder, detectEncoders } from "../recorder/encoders";
 import { locateTool, ROOT, runTool } from "../recorder/ffmpeg";
@@ -22,7 +25,16 @@ import { estimatedMegabytes, parseRecordOptions } from "./options";
 const SPARE_SECONDS = 5;
 
 async function main(): Promise<void> {
-  const options = parseRecordOptions(parseFlags(process.argv.slice(2)));
+  const flags = parseFlags(process.argv.slice(2));
+  if (flags.has("list-devices")) {
+    const devices = listCaptureDevices(locateNative("audio-helper"));
+    if (!devices.length) console.log("no active capture devices");
+    for (const d of devices) console.log(`${d.isDefault ? "* " : "  "}${d.name}\n    "--mic=${d.id}"`);
+    return;
+  }
+  const options = parseRecordOptions(flags);
+  // Checked before anything starts: a missing helper must not turn into silent clips.
+  const sound = audioEnabled(options.audio) ? { ...options.audio, helper: locateNative("audio-helper") } : undefined;
   const root = defaultBufferRoot();
   const unlock = await acquireLock(lockName(root));
   if (!unlock) throw new Error("another recorder is already running");
@@ -63,10 +75,11 @@ async function main(): Promise<void> {
     captureFactory(
       {
         ffmpeg, sessionDir, encoder, byHandle,
-        resolution: options.resolution, fps: options.fps, bitrateKbps: options.bitrateKbps,
+        resolution: options.resolution, fps: options.fps, bitrateKbps: options.bitrateKbps, audio: sound,
       },
       store,
       (m) => log.write(m),
+      say,
     ),
     {
       log: say,
@@ -156,7 +169,9 @@ async function main(): Promise<void> {
 
   await supervisor.restart("start");
   say(`buffer: last ${options.clipSeconds} s at ${options.fps} fps, ${options.bitrateKbps} kbit/s ` +
-    `(a full clip is about ${estimatedMegabytes(options.bitrateKbps, options.clipSeconds).toFixed(0)} MB)`);
+    `(a full clip is about ${estimatedMegabytes(options.bitrateKbps + (sound ? AUDIO_KBPS : 0), options.clipSeconds).toFixed(0)} MB)`);
+  say(`audio: system ${options.audio.systemAudio ? "on" : "off"}, microphone ${options.audio.mic ?? "off"}` +
+    `${options.audio.offsetMs ? `, offset ${options.audio.offsetMs} ms` : ""}`);
   say(`temp buffer: ${sessionDir}`);
   say(`clips folder: ${folder}`);
   say(`log: ${log.file}`);

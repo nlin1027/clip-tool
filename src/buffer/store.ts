@@ -51,6 +51,15 @@ export class SegmentStore {
     return segment;
   }
 
+  /** Learns the run's timing from a finished segment but does not keep it. */
+  skip(runId: number, entry: SegmentEntry, arrivedAt: number): void {
+    const run = this.runs.get(runId);
+    if (!run) throw new Error(`segment for unknown run ${runId}`);
+    run.offset = Math.min(run.offset ?? Infinity, arrivedAt - entry.end);
+    run.lastEnd = entry.end;
+    if (!this.remove(entry.file)) this.undeleted.push(entry.file);
+  }
+
   endRun(runId: number): void {
     const run = this.runs.get(runId);
     if (!run || run.ended) return;

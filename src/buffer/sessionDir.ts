@@ -11,6 +11,8 @@ import { SEGMENT_FILE } from "./segmentList";
 export const SESSION_DIR = /^session-[0-9a-f]{32}$/;
 export const MARKER = "clip-tool-session.json";
 export const CONCAT_FILE = /^concat-[0-9a-f]{32}\.txt$/;
+/** Temporary joined stream a save writes when a clip spans a restart. */
+export const JOIN_FILE = /^join-[0-9a-f]{32}-\d+\.ts$/;
 export const JOURNAL_FILE = /^partial-[0-9a-f]{32}\.json$/;
 /** Temporary file a save writes into the clips folder. */
 export const PARTIAL_CLIP = /^\.cliptool-[0-9a-f]{32}\.partial$/;
@@ -81,7 +83,7 @@ export function removeSessionDir(dir: string): boolean {
     for (const name of names) {
       if (name === MARKER) continue;
       const file = path.join(dir, name);
-      if (SEGMENT_FILE.test(name) || CONCAT_FILE.test(name)) clean = tryUnlink(file) && clean;
+      if (SEGMENT_FILE.test(name) || CONCAT_FILE.test(name) || JOIN_FILE.test(name)) clean = tryUnlink(file) && clean;
       else if (JOURNAL_FILE.test(name)) clean = removeJournaledPartial(file) && tryUnlink(file) && clean;
       else clean = false;
     }

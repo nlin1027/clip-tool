@@ -1,6 +1,7 @@
 /**
- * Hardware checks for milestone 2: `npm run verify -- --orphan --static --recorder` (default: all).
- * Records the primary monitor briefly into temp folders and deletes everything it recorded.
+ * Hardware checks: `npm run verify -- --orphan --static --recorder --audio` (default: all). Needs
+ * `npm run build-helper`. Records the primary monitor and system audio briefly into temp folders and
+ * deletes everything it recorded. The microphone is used only with --with-mic.
  */
 import { ChildProcess, spawn } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmdirSync, statSync, unlinkSync } from "node:fs";
@@ -9,12 +10,15 @@ import * as path from "node:path";
 import { createInterface } from "node:readline";
 import { createSessionDir, defaultBufferRoot, removeSessionDir } from "../buffer/sessionDir";
 import { SegmentStore } from "../buffer/store";
+import { locateNative } from "../audio/helper";
 import { parseHotkey } from "../platform/hotkey";
 import { WinHelper } from "../platform/winHelper";
 import { captureFactory } from "../recorder/captureRun";
 import { chooseEncoder, detectEncoders } from "../recorder/encoders";
 import { locateTool, ROOT, runTool } from "../recorder/ffmpeg";
 import { parseFlags } from "../recorder/session";
+import { streams } from "./clipProbe";
+import { audioCheck } from "./verifyAudio";
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const testRoot = () => mkdtempSync(path.join(os.tmpdir(), "clip-tool-verify-"));
@@ -34,13 +38,14 @@ function alive(pid: number): boolean {
   }
 }
 
-async function startTestCapture(dir: string, onSegment: () => void, log: (m: string) => void) {
+async function startTestCapture(dir: string, onSegment: () => void, log: (m: string) => void, withAudio = false) {
   const ffmpeg = locateTool("ffmpeg");
   const store = new SegmentStore(600, () => true);
   const factory = captureFactory(
     {
       ffmpeg, sessionDir: dir, encoder: chooseEncoder(detectEncoders(ffmpeg)), byHandle: true,
       resolution: { width: 1280, height: 720 }, fps: 30, bitrateKbps: 5000,
+      audio: withAudio ? { helper: locateNative("audio-helper"), systemAudio: true, mic: null, offsetMs: 0 } : undefined,
     },
     store,
     log,
@@ -52,33 +57,38 @@ async function startTestCapture(dir: string, onSegment: () => void, log: (m: str
 async function orphanChild(dir: string): Promise<void> {
   let announced = false;
   let pid = "";
+  let audioPid = "";
   await startTestCapture(dir, () => {
-    if (!announced) console.log(`recording ${pid}`);
+    if (!announced) console.log(`recording ${pid} ${audioPid}`);
     announced = true;
   }, (m) => {
     pid = /ffmpeg pid (\d+)/.exec(m)?.[1] ?? pid;
-  });
+    audioPid = /audio helper pid (\d+)/.exec(m)?.[1] ?? audioPid;
+  }, true);
 }
 
 async function orphanCheck(): Promise<void> {
-  console.log("\n== FFmpeg when its parent is killed");
+  console.log("\n== FFmpeg and the audio helper when their parent is killed");
   const root = testRoot();
   const dir = createSessionDir(root);
   const parent = spawn(process.execPath, [__filename, `--orphan-child=${dir}`], { stdio: ["pipe", "pipe", "inherit"] });
-  const pid = await new Promise<number>((resolve, reject) => {
+  const pids = await new Promise<number[]>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("the child never started recording")), 60000);
     createInterface({ input: parent.stdout! }).on("line", (line) => {
-      const m = /^recording (\d+)$/.exec(line);
+      const m = /^recording (\d+) (\d+)$/.exec(line);
       if (!m) return;
       clearTimeout(timer);
-      resolve(Number(m[1]));
+      resolve([Number(m[1]), Number(m[2])]);
     });
   });
   parent.kill(); // TerminateProcess: the child gets no chance to clean up
   await sleep(3000);
-  const survived = alive(pid);
-  check(!survived, `FFmpeg (pid ${pid}) ${survived ? "survived" : "ended with"} its killed parent`);
-  if (survived) process.kill(pid);
+  pids.forEach((pid, i) => {
+    const name = i ? "audio helper" : "FFmpeg";
+    const survived = alive(pid);
+    check(!survived, `${name} (pid ${pid}) ${survived ? "survived" : "ended with"} its killed parent`);
+    if (survived) process.kill(pid);
+  });
   await sleep(500);
   removeSessionDir(dir);
   rmdirSync(root);
@@ -135,6 +145,7 @@ function inspect(file: string, unbroken: boolean): void {
     check(gap < 0.05, "frame timestamps are continuous (30 fps)");
   }
   check(data.frames[0].key_frame === 1, "starts with a keyframe");
+  check(streams(file).audio?.codec === "aac", "has an AAC audio track");
   const head = readFileSync(file).subarray(0, 4096).toString("latin1");
   check(head.includes("moov"), "moov atom is at the front (faststart)");
   runTool(locateTool("ffmpeg"), ["-v", "error", "-xerror", "-i", file, "-f", "null", "-"]);
@@ -199,10 +210,11 @@ async function main(): Promise<void> {
   const flags = parseFlags(process.argv.slice(2));
   const child = flags.get("orphan-child");
   if (child) return orphanChild(child);
-  const all = !["orphan", "static", "recorder"].some((f) => flags.has(f));
+  const all = !["orphan", "static", "recorder", "audio"].some((f) => flags.has(f));
   if (all || flags.has("orphan")) await orphanCheck();
   if (all || flags.has("static")) await staticCheck();
   if (all || flags.has("recorder")) await endToEnd();
+  if (all || flags.has("audio")) await audioCheck(check, flags.has("with-mic"));
   console.log(failures ? `\n${failures} check(s) FAILED` : "\nall checks passed");
   process.exitCode = failures ? 1 : 0;
 }
