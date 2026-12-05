@@ -1,11 +1,26 @@
 # Milestone 2: rolling buffer and hotkey save (video only)
 
-## Status: written, not run
+## Status: built and verified (2026-12-05)
 
-None of this milestone has been compiled or executed. The session that wrote it was refused
-permission to run node, npm and FFmpeg, to read FFmpeg's source on the web, and to run a test
-harness for the PowerShell helper. **Nothing below is verified or measured** apart from what
-[milestone 1](milestone1.md) measured. "How to test" is the verification still to be done.
+Windows 10 19045, RTX 3060, bundled FFmpeg 8.1.2.
+
+| Check | Result |
+|---|---|
+| Unit tests | 44 of 44 pass |
+| FFmpeg after its parent Node process is killed | ends with it |
+| Three saves 0.2 s apart (15 s clips) | three files, 15.00 s, 450 frames, continuous timestamps, faststart, decode cleanly |
+| FFmpeg killed while recording | restarted; the next save spans the restart (14.97 s, largest frame spacing 72 ms) |
+| Static screen (black window, cursor hidden), no nudges | 12 segments in 12 s: `gfxcapture` keeps delivering |
+| Registered hotkey (synthetic Ctrl+Alt+Shift+F23) | saves; a window shown 0.3 s before the press is in the clip, which ends about 0.9 s after the press |
+| Default Alt+F10 | registered without warning |
+| Second instance | refused |
+| Cost over 60 s of 720p30 on a light desktop | FFmpeg 4.6% of one core, 81 MB; Node about 0%, 36 MB; helper about 0%, 68 MB |
+| Temp buffer and clips folder after quit | no leftovers |
+
+**Not verified:** pressing the physical Alt+F10, hearing the notification sound, display or resolution
+changes, sleep/wake, lock/unlock, display off, giving up after repeated failures on real hardware, a
+running game (including exclusive fullscreen or one run as administrator), long sessions, and playback
+in Windows players.
 
 ## Use
 
@@ -80,24 +95,15 @@ Joins run one at a time. Recording is a separate process and is not interrupted.
 
 ### Static screens
 
-It is **unknown** whether `gfxcapture` delivers frames while nothing on screen changes. If it does
-not, the `fps` filter cannot emit anything, so no segment would finish. The design covers both cases:
-
-- After 1.6 s without a segment, the helper "nudges": it changes the opacity of a 1x1, practically
-  invisible, click-through, never-focused window at the top-left of the primary monitor, every 500 ms
-  until segments return. The `fps` filter then fills the quiet time with repeated frames. While frames
-  flow (any game), this never happens.
-- Only silence despite nudging counts as a stall.
-- A save never waits more than 8 s.
-
-If nudging turns out not to produce frames, a motionless screen would cause restarts and finally
-"recording stopped". `npm run verify -- --static` answers this and must be run.
+`gfxcapture` kept producing segments on a motionless screen on this PC. A fallback remains in case it
+does not elsewhere: after 1.6 s without a segment the helper "nudges" by changing the opacity of a
+1x1, practically invisible, click-through, never-focused window; only silence despite that counts as a
+stall. A save never waits more than 8 s.
 
 ### No orphaned processes
 
 - libuv (inside Node) puts non-detached children in a job object that Windows closes when Node dies,
-  however it dies. This is the only thing that ends FFmpeg after a hard kill, so
-  `npm run verify -- --orphan` checks it. FFmpeg must not be assumed to notice a closed pipe by itself.
+  however it dies. `npm run verify -- --orphan` checks that FFmpeg ends with it.
 - The helper also exits when its stdin closes or the parent process ends.
 - `npm run record` puts npm and cmd above Node. Killing only those can leave Node (and so FFmpeg)
   running; `node dist\src\cli\record.js` avoids the layers.
@@ -113,9 +119,8 @@ half-written clip is removed only if a journal in the session folder names it.
 ### Helper and log
 
 `scripts/win-helper.ps1` blocks in a Windows message loop; there is no polling. `status` (and one line
-10 s after start) reports its memory and CPU time. A PowerShell process with .NET loaded can be
-expected to use tens of MB of RAM; **the real figure has not been measured**. Electron can replace it
-through the `Desktop` interface.
+10 s after start) reports its memory and CPU time. It uses about 68 MB of RAM and no measurable CPU
+while idle. Electron can replace it through the `Desktop` interface.
 
 The log is `logs\recorder.log` plus one older file, 2 MB each, with FFmpeg's warnings and errors.
 
@@ -127,8 +132,7 @@ The log is `logs\recorder.log` plus one older file, 2 MB each, with FFmpeg's war
 - The yellow capture border stays.
 - A save after a restart can be shorter than requested or contain a cut where the gap was; its timing
   at the salvaged segment is estimated and may show a brief freeze or jump.
-- Effects not yet known: whether the nudge window affects a fullscreen game's presentation mode (it
-  only appears if frames stop), behaviour in exclusive fullscreen, HDR, hours-long sessions, modern
+- Effects not yet known: behaviour in exclusive fullscreen, HDR, hours-long sessions, modern
   standby.
 - No FPS-loss measurement in a game yet.
 
@@ -141,15 +145,13 @@ Recordings show your screen. Delete test clips afterwards.
 ```powershell
 npm install
 npm test
-$env:FFMPEG_DIR = "C:\Users\ignsock\Documents\GitHub\clip-tool\vendor\ffmpeg\bin"   # only if this checkout has no vendor\ffmpeg
 npm run verify
 ```
 
 `verify` kills a recording process and looks for a surviving FFmpeg; covers the primary monitor with a
-black window for about 45 s to test the static case (**do not touch mouse or keyboard**; read the
-"without nudges" line to learn whether `gfxcapture` repeats frames by itself); then runs the recorder
-with three quick saves, kills FFmpeg, saves again and checks the files. It deletes what it records.
-Quit any running recorder first.
+black window for about 45 s to test the static case (**do not touch mouse or keyboard**); then runs
+the recorder with three quick saves, kills FFmpeg, saves again and checks the files. It deletes what
+it records. Quit any running recorder first.
 
 ### 2. Clip length and continuity
 
