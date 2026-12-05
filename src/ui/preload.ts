@@ -23,6 +23,19 @@ const api: ClipApi = {
   openFolder: () => call("folder:open"),
   openLog: () => call("log:open"),
   refreshDevices: () => call("devices:refresh"),
+  listClips: (query) => call("library:list", query),
+  onLibrary: (listener) => {
+    const channel: Channel = "library:changed";
+    ipcRenderer.on(channel, () => listener());
+  },
+  onClip: (listener) => {
+    const channel: Channel = "library:clip";
+    ipcRenderer.on(channel, (_event, clip) => listener(clip));
+  },
+  wantThumbnails: (ids) => call("library:visible", ids),
+  renameClip: (id, name) => call("library:rename", id, name),
+  deleteClip: (id) => call("library:delete", id),
+  revealClip: (id) => call("library:reveal", id),
 };
 
 contextBridge.exposeInMainWorld("clipApi", api);

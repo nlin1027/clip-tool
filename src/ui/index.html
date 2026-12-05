@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src clip-media:; media-src clip-media:; base-uri 'none'; form-action 'none'">
   <title>Clip Tool</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -22,6 +22,33 @@
   <ul id="warnings"></ul>
   <p id="error" role="alert" hidden></p>
 
+  <nav>
+    <button id="tabLibrary" type="button" aria-selected="true">Library</button>
+    <button id="tabSettings" type="button" aria-selected="false">Settings</button>
+  </nav>
+
+  <section id="libraryPage">
+    <div class="row">
+      <input id="search" type="search" maxlength="200" placeholder="Search by name" aria-label="Search by name">
+      <span id="libraryCount" class="hint"></span>
+      <button id="libraryFolder" type="button">Open folder</button>
+    </div>
+    <p id="libraryProblem" class="hint" hidden></p>
+    <p id="libraryError" role="alert" hidden></p>
+    <div id="player" hidden>
+      <div class="row">
+        <strong id="playerName"></strong>
+        <button id="playerClose" type="button">Close player</button>
+      </div>
+      <video id="video" controls preload="auto" disablepictureinpicture controlslist="nodownload noremoteplayback"></video>
+      <p id="playerError" role="alert" hidden></p>
+    </div>
+    <div id="grid"></div>
+    <div id="gridEnd"></div>
+    <p class="hint">Closing this window keeps Clip Tool running in the tray.</p>
+  </section>
+
+  <div id="settingsPage" hidden>
   <form id="settings">
     <fieldset>
       <legend>Capture (changing these restarts the recorder and empties the buffer)</legend>
@@ -91,7 +118,9 @@
     </div>
     <p class="hint">Closing this window keeps Clip Tool running in the tray.</p>
   </section>
+  </div>
 
   <script src="renderer.js"></script>
+  <script src="library.js"></script>
 </body>
 </html>

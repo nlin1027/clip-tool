@@ -1,6 +1,7 @@
 /** Checks everything the window sends before the main process uses it. Pure. */
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { CLIP_ID } from "../library/media";
 import type { KeyPress } from "../platform/accelerator";
 import { ENCODER_SETTINGS, isIntegerIn, isRecord, LIMITS, RESOLUTIONS } from "../settings/schema";
 import type { SettingsPatch } from "./contract";
@@ -57,6 +58,31 @@ export function validateKeyPress(value: unknown): KeyPress {
 
 export function validateBoolean(value: unknown): boolean {
   if (typeof value !== "boolean") throw new Error("expected true or false");
+  return value;
+}
+
+/** Longest list of visible clips the window may send. */
+export const MAX_VISIBLE = 200;
+
+export function validateClipId(value: unknown): string {
+  if (typeof value !== "string" || !CLIP_ID.test(value)) throw new Error("invalid clip");
+  return value;
+}
+
+export function validateClipIds(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length > MAX_VISIBLE) throw new Error("invalid list of clips");
+  return value.map(validateClipId);
+}
+
+export function validateQuery(value: unknown): string {
+  if (typeof value !== "string" || value.length > 200) throw new Error("invalid search");
+  return value;
+}
+
+/** Only the shape; `nameFromTitle` explains what is wrong with a name. */
+export function validateClipTitle(value: unknown): string {
+  if (typeof value !== "string") throw new Error("invalid name");
+  if (value.length > 400) throw new Error("the name is too long");
   return value;
 }
 

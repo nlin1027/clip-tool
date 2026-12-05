@@ -1,17 +1,22 @@
 /** `npm start`: the tray app. This file only connects Electron to the controller. */
-import { app, BrowserWindow, dialog, globalShortcut, Menu, Notification, powerMonitor, screen, shell } from "electron";
-import { mkdirSync, statSync } from "node:fs";
+import { app, BrowserWindow, dialog, globalShortcut, Menu, Notification, powerMonitor, protocol, screen, shell } from "electron";
+import { mkdirSync, renameSync, statSync } from "node:fs";
 import * as path from "node:path";
 import { defaultBufferRoot } from "../buffer/sessionDir";
 import { CHANNELS } from "../ipc/contract";
 import { registerIpc } from "../ipc/register";
+import { ffmpegGenerator } from "../library/generate";
+import { Library } from "../library/library";
+import { SCHEME } from "../library/media";
 import { BoundedLog } from "../log";
+import { locateTool } from "../recorder/ffmpeg";
 import { RecorderService } from "../service/recorderService";
 import { SettingsStore } from "../settings/store";
 import { Controller, Host } from "./controller";
 import { systemProbes } from "./devices";
 import { HIDDEN_FLAG, loginItem } from "./loginItem";
 import { runOrphanTarget, runSelfTest, SelfTestContext } from "./selfTest";
+import { runPlaybackTarget } from "./selfTestLibrary";
 import { playTone } from "./sound";
 import { trayView } from "./status";
 import { AppTray } from "./tray";
@@ -24,9 +29,13 @@ const QUIT_LIMIT_MS = 150000;
 /** Set by `npm run verify-app`: a temporary folder that replaces every real location. */
 const testDir = process.argv.find((a) => a.startsWith("--self-test="))?.slice("--self-test=".length);
 const orphanTarget = process.argv.includes("--self-test-orphan");
+const playbackTarget = process.argv.includes("--self-test-playback");
 const startHidden = process.argv.includes(HIDDEN_FLAG);
 
 if (testDir) app.setPath("userData", path.join(testDir, "userData"));
+
+// Must happen before the app is ready. `stream` is what lets a video element seek in it.
+protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true, stream: true } }]);
 
 // Fewer Chromium processes and no GPU use next to a game. The variable restores Chromium's defaults,
 // so that the difference can be measured.
@@ -92,6 +101,41 @@ async function start(openRequested: { handler: () => void }): Promise<void> {
   }
 
   let window: BrowserWindow | null = null;
+  // The self-test answers the question itself and must not fill the real Recycle Bin.
+  const dialogs = { confirmDelete: false, asked: 0 };
+  const library = new Library({
+    folder: () => controller.clipsFolder,
+    recording: () => controller.recording,
+    changed: () => window?.webContents.send(CHANNELS.library),
+    clip: (item) => window?.webContents.send(CHANNELS.clip, item),
+    async confirmDelete(title) {
+      if (testDir) {
+        dialogs.asked++;
+        return dialogs.confirmDelete;
+      }
+      if (!window) return false;
+      const answer = await dialog.showMessageBox(window, {
+        type: "warning", noLink: true, buttons: ["Move to Recycle Bin", "Cancel"], defaultId: 1, cancelId: 1,
+        message: `Delete "${title}"?`, detail: "The file is moved to the Recycle Bin.",
+      });
+      return answer.response === 0;
+    },
+    async trash(file) {
+      if (!testDir) return shell.trashItem(file);
+      const bin = path.join(testDir, "stub-recycle-bin");
+      mkdirSync(bin, { recursive: true });
+      renameSync(file, path.join(bin, path.basename(file)));
+    },
+    reveal: (file) => {
+      if (!testDir) shell.showItemInFolder(file);
+    },
+    log: write,
+  }, {
+    cacheDir: path.join(userData, "thumbnails"),
+    generate: ffmpegGenerator(() => ({ ffmpeg: locateTool("ffmpeg"), ffprobe: locateTool("ffprobe") })),
+  });
+  protocol.handle(SCHEME, (request) => library.media.handle(request));
+  controller.onClipSaved(() => void library.refresh());
   const openWindow = (inactive = false): BrowserWindow => {
     if (window) {
       if (window.isMinimized()) window.restore();
@@ -104,7 +148,10 @@ async function start(openRequested: { handler: () => void }): Promise<void> {
     created.on("closed", () => {
       window = null;
       controller.captureHotkey(false);
+      void library.close();
     });
+    library.open();
+    created.on("focus", () => void library.refresh());
     created.webContents.on("render-process-gone", (_event, details) => {
       write(`ERROR: the window's renderer ended: ${details.reason}`);
       created.destroy();
@@ -159,12 +206,13 @@ async function start(openRequested: { handler: () => void }): Promise<void> {
       if (quitting) return;
       const view = controller.view();
       tray.update(trayView(view.status));
+      library.sync();
       window?.webContents.send(CHANNELS.view, view);
     }, 100);
   };
   controller.onChange(publish);
 
-  registerIpc(controller, () => window, PAGE, {
+  registerIpc(controller, library, () => window, PAGE, {
     async chooseFolder(parent) {
       const chosen = await dialog.showOpenDialog(parent, {
         title: "Choose the clips folder", defaultPath: controller.clipsFolder,
@@ -214,14 +262,14 @@ async function start(openRequested: { handler: () => void }): Promise<void> {
 
   if (testDir) {
     const context: SelfTestContext = {
-      dir: testDir, controller, ready, loginCalls,
+      dir: testDir, controller, library, dialogs, ready, loginCalls,
       openWindow: () => openWindow(true),
       quit: (code) => {
         exitCode = code;
         app.quit();
       },
     };
-    void (orphanTarget ? runOrphanTarget(context) : runSelfTest(context));
+    void (orphanTarget ? runOrphanTarget(context) : playbackTarget ? runPlaybackTarget(context) : runSelfTest(context));
   } else if (!startHidden) {
     openWindow();
   }

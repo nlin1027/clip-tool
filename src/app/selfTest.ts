@@ -3,70 +3,27 @@
  * temporary folder, and writes what it found to `report.txt` there.
  */
 import { BrowserWindow, app } from "electron";
-import { execFile } from "node:child_process";
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
+import type { Library } from "../library/library";
 import { locateTool, ROOT, runTool } from "../recorder/ffmpeg";
 import { PROBE_ARGS, summarise } from "../recorder/probe";
 import { Controller, RESET_NOTICE } from "./controller";
+import { listProcesses, processTable, reporter, sleep, until } from "./selfTestKit";
+import { runLibraryChecks } from "./selfTestLibrary";
+
+export type { ProcessRow } from "./selfTestKit";
 
 export interface SelfTestContext {
   dir: string;
   controller: Controller;
+  library: Library;
+  /** Answers for the delete confirmation, which the self-test replaces. */
+  dialogs: { confirmDelete: boolean; asked: number };
   ready: Promise<void>;
   loginCalls: boolean[];
   openWindow(): BrowserWindow;
   quit(code: number): void;
-}
-
-export interface ProcessRow {
-  pid: number;
-  name: string;
-  type: string;
-  workingSetMb: number;
-  privateWsMb: number;
-  commitMb: number;
-  cpuPercentOfOneCore: number | null;
-}
-
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-
-async function until(what: string, ms: number, test: () => boolean | Promise<boolean>): Promise<void> {
-  const end = Date.now() + ms;
-  while (!(await test())) {
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
-    await sleep(250);
-  }
-}
-
-function listProcesses(rootPid: number, seconds: number): Promise<ProcessRow[]> {
-  return new Promise((resolve, reject) => {
-    execFile("powershell.exe", [
-      "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path.join(ROOT, "scripts", "app-processes.ps1"),
-      "-RootPid", String(rootPid), "-SampleSeconds", String(seconds), "-Json",
-    ], { encoding: "utf8", timeout: 90000, windowsHide: true }, (error, stdout) => {
-      if (error) return reject(error);
-      try {
-        resolve(JSON.parse(stdout.trim()));
-      } catch (e) {
-        reject(e);
-      }
-    });
-  });
-}
-
-function processTable(rows: ProcessRow[]): string {
-  const lines = rows.map((r) => `  ${String(r.pid).padStart(6)} ${r.name.padEnd(18)} ${r.type.padEnd(36)} ` +
-    `private WS ${r.privateWsMb} MB, working set ${r.workingSetMb} MB, commit ${r.commitMb} MB, CPU ${r.cpuPercentOfOneCore}% of a core`);
-  const total = (key: "privateWsMb" | "workingSetMb") => rows.reduce((s, r) => s + r[key], 0).toFixed(1);
-  const cpu = rows.reduce((s, r) => s + (r.cpuPercentOfOneCore ?? 0), 0).toFixed(2);
-  return `${lines.join("\n")}\n  total: ${rows.length} processes, private WS ${total("privateWsMb")} MB, ` +
-    `working set ${total("workingSetMb")} MB, CPU ${cpu}% of a core`;
-}
-
-function reporter(dir: string) {
-  const file = path.join(dir, "report.txt");
-  return (line: string) => appendFileSync(file, `${line}\n`);
 }
 
 export async function runSelfTest(t: SelfTestContext): Promise<void> {
@@ -77,9 +34,9 @@ export async function runSelfTest(t: SelfTestContext): Promise<void> {
     if (!ok) failures++;
   };
   const watchdog = setTimeout(() => {
-    say("FAIL  the self-test took longer than 6 minutes");
+    say("FAIL  the self-test took longer than 10 minutes");
     t.quit(1);
-  }, 360000);
+  }, 600000);
   const status = () => t.controller.view().status;
   const recording = (seconds = 0) => until(`recording with ${seconds} s buffered`, 90000, () => {
     const s = status();
@@ -103,6 +60,7 @@ export async function runSelfTest(t: SelfTestContext): Promise<void> {
     const run = <T>(script: string): Promise<T> => window.webContents.executeJavaScript(script) as Promise<T>;
     await until("the window to show the settings", 30000, async () =>
       !window.webContents.isLoading() && window.isVisible() && (await run<boolean>('document.body.dataset.ready === "true"')));
+    await run('document.getElementById("tabSettings").click()');
     await sleep(1500);
     const shots = path.join(ROOT, "logs", "verify-app");
     mkdirSync(shots, { recursive: true });
@@ -127,6 +85,8 @@ export async function runSelfTest(t: SelfTestContext): Promise<void> {
     check(t.loginCalls.join() === "true,false", "start with Windows was requested (stubbed: no real startup entry is touched)");
 
     await recording(17);
+    // The new clip must turn up in the grid by itself.
+    await run('document.getElementById("tabLibrary").click()');
     const reply = await run<{ ok: boolean; path?: string; error?: string }>("window.clipApi.saveClip()");
     const clips = path.join(t.dir, "clips");
     check(reply.ok && !!reply.path?.startsWith(clips), `saved a clip${reply.error ? `: ${reply.error}` : ""}`);
@@ -135,6 +95,14 @@ export async function runSelfTest(t: SelfTestContext): Promise<void> {
       say(`clip: ${video.codec} ${video.width}x${video.height}, ${video.frameRate.toFixed(2)} fps, ${video.duration.toFixed(2)} s`);
       check(video.codec === "h264" && Math.abs(video.frameRate - 60) < 2, "the clip is H.264 at 60 fps");
       check(video.duration >= 13.5 && video.duration <= 17, "the clip is about 15 s long");
+    }
+
+    try {
+      await runLibraryChecks(t, window, reply.path, check, say);
+    } catch (e) {
+      // The rest of the self-test is still worth running.
+      check(false, `clip library: ${(e as Error).stack}`);
+      window.setAlwaysOnTop(false);
     }
 
     say("\nprocesses with the window open:");
@@ -147,11 +115,16 @@ export async function runSelfTest(t: SelfTestContext): Promise<void> {
     const metrics = app.getAppMetrics();
     say(`\nElectron's own process list after closing: ${metrics.map((m) => `${m.type}${m.name ? ` (${m.name})` : ""}`).join(", ")}`);
     check(window.isDestroyed() && !metrics.some((m) => m.type === "Tab"), "closing the window left no renderer process");
+    const activity = t.library.activity;
+    check(!t.library.isOpen && !activity.watching && !activity.thumbnails && activity.streams === 0,
+      "closing the window stopped the folder watcher, thumbnail jobs and media streams");
     const rows = await listProcesses(process.pid, 10);
     say("processes with the window closed, while recording:");
     say(processTable(rows));
     check(rows.some((r) => r.name === "ffmpeg.exe") && rows.some((r) => r.name === "audio-helper.exe"),
       "FFmpeg and the audio helper are running");
+    check(rows.filter((r) => r.name === "ffmpeg.exe").length === 1 && !rows.some((r) => r.name === "ffprobe.exe"),
+      "only the recorder's FFmpeg runs: no library jobs");
     check(!rows.some((r) => r.name === "powershell.exe"), "no PowerShell helper stays running");
     check(status().state === "recording", "still recording with the window closed");
     writeFileSync(path.join(t.dir, "pids.json"), JSON.stringify(rows.map((r) => ({ pid: r.pid, name: r.name }))));

@@ -11,7 +11,7 @@ export function clipFileName(date: Date): string {
 }
 
 const FORBIDDEN = /[<>:"/\\|?*\u0000-\u001f]/;
-const RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$/i;
+const RESERVED = /^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])$/i;
 
 /** Why `name` cannot be used as a clip file name on Windows, or null if it can. */
 export function fileNameProblem(name: string): string | null {
