@@ -88,10 +88,15 @@ function libraryClips(clips: string): void {
 
 function launch(dir: string, extra: string[] = [], changes: NodeJS.ProcessEnv = {}): { child: ChildProcess; exited: Promise<number | null> } {
   // Outside Electron, the package's export is the path of its executable.
-  const electron = require("electron") as unknown as string;
+  // CLIPTOOL_APP_EXE tests a packaged build instead: it already knows where its code is.
+  const packaged = process.env.CLIPTOOL_APP_EXE;
+  const electron = packaged || (require("electron") as unknown as string);
   const env = { ...process.env, ...changes };
   delete env.ELECTRON_RUN_AS_NODE;
-  const child = spawn(electron, [ROOT, `--self-test=${dir}`, ...extra], { stdio: "ignore", env });
+  // The checks must not depend on the test window staying uncovered while the PC is in use.
+  const visible = ["--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-features=CalculateNativeWinOcclusion"];
+  const args = [...(packaged ? [] : [ROOT]), `--self-test=${dir}`, ...visible, ...extra];
+  const child = spawn(electron, args, { stdio: "ignore", env });
   const exited = new Promise<number | null>((resolve) => {
     child.once("error", (e) => {
       console.log(`could not start Electron: ${e.message}`);

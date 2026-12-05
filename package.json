@@ -16,14 +16,50 @@
     "fetch-ffmpeg": "npm run build && node dist/src/tools/fetch-ffmpeg.js",
     "spike": "npm run build && node dist/src/tools/spike.js",
     "analyze": "npm run build && node dist/src/tools/analyze.js",
-    "measure": "npm run build && node dist/src/tools/measure.js"
+    "measure": "npm run build && node dist/src/tools/measure.js",
+    "dist": "npm run build-helper && electron-builder --win --x64 --publish never"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
     "electron": "45.4.1",
+    "electron-builder": "26.18.1",
     "typescript": "^5.6.0"
   },
   "engines": {
     "node": ">=20"
+  },
+  "build": {
+    "appId": "com.cliptool.app",
+    "productName": "Clip Tool",
+    "directories": {
+      "output": "release",
+      "buildResources": "packaging"
+    },
+    "asar": false,
+    "npmRebuild": false,
+    "files": [
+      "package.json",
+      "dist/src/**/*",
+      "vendor/ffmpeg/bin/ffmpeg.exe",
+      "vendor/ffmpeg/bin/ffprobe.exe",
+      "vendor/ffmpeg/LICENSE",
+      "vendor/ffmpeg/README.txt",
+      "build/audio-helper.exe",
+      "docs/ffmpeg-license.md",
+      "scripts/app-processes.ps1"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "artifactName": "ClipTool-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false
+    }
   }
 }
