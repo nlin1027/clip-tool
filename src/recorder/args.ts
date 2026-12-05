@@ -1,0 +1,115 @@
+/** Pure FFmpeg argument building. No I/O here. */
+
+export type Pipeline = "gfxcapture" | "ddagrab";
+export type Encoder = "h264_nvenc" | "h264_amf" | "h264_qsv";
+
+export interface CaptureOptions {
+  pipeline: Pipeline;
+  encoder: Encoder;
+  /** gfxcapture monitor selector: the HMONITOR if the build supports it, else an index. */
+  monitor: { hmonitor: string } | { index: number };
+  width: number;
+  height: number;
+  fps: number;
+  bitrateKbps: number;
+  keyframeSeconds: number;
+  durationSeconds?: number;
+  output: string;
+}
+
+export function validateOptions(o: CaptureOptions): void {
+  const positive: [string, number][] = [
+    ["width", o.width],
+    ["height", o.height],
+    ["fps", o.fps],
+    ["bitrateKbps", o.bitrateKbps],
+    ["keyframeSeconds", o.keyframeSeconds],
+  ];
+  for (const [name, value] of positive) {
+    if (!Number.isInteger(value) || value <= 0) {
+      throw new Error(`${name} must be a positive integer, got ${value}`);
+    }
+  }
+  if (o.width % 2 || o.height % 2) throw new Error("width and height must be even");
+  if (o.durationSeconds !== undefined && !(o.durationSeconds > 0)) {
+    throw new Error("durationSeconds must be positive");
+  }
+  if (o.encoder === "h264_qsv") {
+    throw new Error("QSV capture is not implemented (no Intel GPU to verify it on); refusing to fall back");
+  }
+}
+
+/** Metadata only: describes the BT.601 limited-range YUV that NVENC produces from BGRA. */
+const COLOR_PARAMS = "setparams=range=tv:colorspace=smpte170m:color_primaries=bt709:color_trc=bt709";
+
+export function buildFilterGraph(o: CaptureOptions): string {
+  if (o.pipeline === "gfxcapture") {
+    const selector = "hmonitor" in o.monitor ? `hmonitor=${o.monitor.hmonitor}` : `monitor_idx=${o.monitor.index}`;
+    return (
+      `gfxcapture=${selector}:max_framerate=${o.fps}:width=${o.width}:height=${o.height}` +
+      `:resize_mode=scale_aspect,fps=${o.fps},${COLOR_PARAMS}[v]`
+    );
+  }
+  if (!("index" in o.monitor)) throw new Error("ddagrab needs a DXGI output index");
+  // Experimental: this exact graph is the borderless candidate that still has to be proven.
+  // scale_d3d11 failed in an earlier probe; see docs/milestone1.md.
+  return (
+    `ddagrab=output_idx=${o.monitor.index}:framerate=${o.fps},` +
+    `scale_d3d11=width=${o.width}:height=${o.height}:format=nv12,${COLOR_PARAMS}[v]`
+  );
+}
+
+export function encoderArgs(o: CaptureOptions): string[] {
+  const rate = `${o.bitrateKbps}k`;
+  const gop = String(o.fps * o.keyframeSeconds);
+  const common = ["-b:v", rate, "-maxrate", rate, "-bufsize", `${o.bitrateKbps * 2}k`, "-g", gop, "-bf", "0"];
+  const forced = ["-force_key_frames", `expr:gte(t,n_forced*${o.keyframeSeconds})`];
+  switch (o.encoder) {
+    case "h264_nvenc":
+      return ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "cbr", ...common, "-forced-idr", "1", ...forced];
+    case "h264_amf":
+      return ["-c:v", "h264_amf", "-rc", "cbr", ...common, ...forced];
+    case "h264_qsv":
+      throw new Error("QSV capture is not implemented");
+  }
+}
+
+/**
+ * gfxcapture hands BGRA to NVENC, which converts to BT.601 limited-range YUV (checked with
+ * `npm run analyze -- <file> --color`). setparams alone leaves the H.264 VUI saying bt470bg and the
+ * bitstream filter alone leaves the container saying gbr, so both are needed. No pixels change.
+ */
+export function colorTagArgs(): string[] {
+  return ["-bsf:v", "h264_metadata=video_full_range_flag=0:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=6"];
+}
+
+export function buildCaptureArgs(o: CaptureOptions): string[] {
+  validateOptions(o);
+  const duration = o.durationSeconds === undefined ? [] : ["-t", String(o.durationSeconds)];
+  return [
+    "-hide_banner",
+    "-loglevel", "info",
+    "-nostats",
+    "-n",
+    "-filter_complex", buildFilterGraph(o),
+    "-map", "[v]",
+    ...encoderArgs(o),
+    ...colorTagArgs(),
+    ...duration,
+    "-movflags", "+faststart",
+    o.output,
+  ];
+}
+
+/** Short synthetic encode used to find out whether a hardware encoder really works. */
+export function buildEncoderTestArgs(encoder: Encoder): string[] {
+  return [
+    "-hide_banner",
+    "-loglevel", "error",
+    "-f", "lavfi",
+    "-i", "color=size=1280x720:rate=30:duration=0.5",
+    "-c:v", encoder,
+    "-f", "null",
+    "-",
+  ];
+}
