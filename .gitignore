@@ -10,3 +10,4 @@ logs/
 *.zip
 *.exe
 .agentmanager/
+release/
