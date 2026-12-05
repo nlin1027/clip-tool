@@ -17,6 +17,42 @@ export interface CaptureOptions {
   output: string;
 }
 
+/** Raw 48 kHz stereo PCM from the audio helper, whose sample 0 belongs to wall-clock time `t0Us`. */
+export interface AudioInput {
+  pipe: string;
+  /** Unix time in microseconds. */
+  t0Us: number;
+  /** Positive values delay the audio against the video. */
+  offsetMs: number;
+}
+
+export type BufferOptions = Omit<CaptureOptions, "durationSeconds"> & { audio?: AudioInput };
+
+export const AUDIO_KBPS = 160;
+/** Frames over which the video time origin is estimated at the start of a run. */
+const SETTLE_FRAMES = 30;
+
+/**
+ * Moves video timestamps onto the audio's time origin without depending on what origin the capture
+ * filter uses: each frame keeps its capture spacing and is shifted by one constant, the smallest
+ * (wall clock - T0 - timestamp) seen over the first frames, i.e. from the least delayed one.
+ */
+export function videoClockFilter(t0Us: number): string {
+  if (!Number.isInteger(t0Us) || t0Us <= 0) throw new Error(`t0Us must be a positive integer, got ${t0Us}`);
+  const sample = `RTCTIME-${t0Us}-PTS`;
+  return `settb=AVTB,setpts='PTS+if(lt(N,${SETTLE_FRAMES}),st(0,if(eq(N,0),${sample},min(ld(0),${sample}))),ld(0))'`;
+}
+
+export function audioInputArgs(a: AudioInput): string[] {
+  if (!Number.isFinite(a.offsetMs) || Math.abs(a.offsetMs) > 2000) throw new Error(`audio offset out of range: ${a.offsetMs}`);
+  return [
+    "-thread_queue_size", "256", "-probesize", "32", "-analyzeduration", "0",
+    "-f", "s16le", "-ar", "48000", "-ch_layout", "stereo",
+    ...(a.offsetMs ? ["-itsoffset", (a.offsetMs / 1000).toFixed(3)] : []),
+    "-i", a.pipe,
+  ];
+}
+
 export function validateOptions(o: CaptureOptions): void {
   const positive: [string, number][] = [
     ["width", o.width],
@@ -42,14 +78,16 @@ export function validateOptions(o: CaptureOptions): void {
 /** Metadata only: describes the BT.601 limited-range YUV that NVENC produces from BGRA. */
 const COLOR_PARAMS = "setparams=range=tv:colorspace=smpte170m:color_primaries=bt709:color_trc=bt709";
 
-export function buildFilterGraph(o: CaptureOptions): string {
+export function buildFilterGraph(o: CaptureOptions, audio?: AudioInput): string {
   if (o.pipeline === "gfxcapture") {
     const selector = "hmonitor" in o.monitor ? `hmonitor=${o.monitor.hmonitor}` : `monitor_idx=${o.monitor.index}`;
+    const clock = audio ? `${videoClockFilter(audio.t0Us)},` : "";
     return (
       `gfxcapture=${selector}:max_framerate=${o.fps}:width=${o.width}:height=${o.height}` +
-      `:resize_mode=scale_aspect,fps=${o.fps},${COLOR_PARAMS}[v]`
+      `:resize_mode=scale_aspect,${clock}fps=${o.fps},${COLOR_PARAMS}[v]`
     );
   }
+  if (audio) throw new Error("audio is only supported with gfxcapture");
   if (!("index" in o.monitor)) throw new Error("ddagrab needs a DXGI output index");
   // Experimental: this exact graph is the borderless candidate that still has to be proven.
   // scale_d3d11 failed in an earlier probe; see docs/milestone1.md.
@@ -105,16 +143,21 @@ export function buildCaptureArgs(o: CaptureOptions): string[] {
  * Endless capture into MPEG-TS segments, one per keyframe interval. `output` is the segment file
  * pattern, relative to FFmpeg's working directory. Each finished segment is announced on stdout.
  */
-export function buildBufferArgs(o: Omit<CaptureOptions, "durationSeconds">): string[] {
+export function buildBufferArgs(o: BufferOptions): string[] {
   validateOptions(o);
+  const audio = o.audio;
   return [
     "-hide_banner",
     "-loglevel", "warning",
     "-nostats",
-    "-filter_complex", buildFilterGraph(o),
+    ...(audio ? audioInputArgs(audio) : []),
+    "-filter_complex", buildFilterGraph(o, audio),
     "-map", "[v]",
+    ...(audio ? ["-map", "0:a"] : []),
     ...encoderArgs(o),
     ...colorTagArgs(),
+    // The filter graph already yields a constant rate; its offset against the audio must survive.
+    ...(audio ? ["-fps_mode:v", "passthrough", "-c:a", "aac", "-b:a", `${AUDIO_KBPS}k`] : []),
     "-f", "segment",
     "-segment_format", "mpegts",
     // Keeps the unfinished segment on disk current, so it survives a crash.

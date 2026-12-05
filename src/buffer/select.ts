@@ -14,6 +14,9 @@ export interface Segment {
   endAt: number;
 }
 
+/** Segments with this suffix in their format carry an audio track. */
+export const AUDIO_FORMAT = "+aac";
+
 export const duration = (s: Segment): number => s.end - s.start;
 
 /**

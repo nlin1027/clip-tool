@@ -1,8 +1,9 @@
 /** Joins segments into an MP4 by stream copy, via a temporary file; never overwrites a clip. */
 import { spawn } from "node:child_process";
-import { existsSync, linkSync, mkdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { createReadStream, createWriteStream, existsSync, linkSync, mkdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
-import { duration, Segment } from "../buffer/select";
+import { pipeline } from "node:stream/promises";
+import { AUDIO_FORMAT, duration, Segment } from "../buffer/select";
 import { randomId } from "../buffer/sessionDir";
 import { clipFileName, fileNameProblem, withSuffix } from "./filename";
 
@@ -12,10 +13,40 @@ export function concatList(segments: readonly Segment[]): string {
   return `ffconcat version 1.0\n${body}`;
 }
 
-export function saveArgs(list: string, output: string): string[] {
+/*
+ * Audio frames do not end on segment boundaries, so segments with audio are not retimed one by one.
+ * Segments that follow each other within one run are pieces of one MPEG-TS stream and are read as
+ * such, byte after byte (the concat protocol), which keeps every original timestamp.
+ */
+
+/** Splits a selection wherever the timestamps stop being continuous. */
+export function contiguousGroups(segments: readonly Segment[]): Segment[][] {
+  const groups: Segment[][] = [];
+  let previous: Segment | undefined;
+  for (const s of segments) {
+    if (previous && previous.runId === s.runId && Math.abs(s.start - previous.end) < 0.001) groups[groups.length - 1].push(s);
+    else groups.push([s]);
+    previous = s;
+  }
+  return groups;
+}
+
+export const concatProtocolUrl = (segments: readonly Segment[]): string => `concat:${segments.map((s) => s.file).join("|")}`;
+
+/** For a selection with restarts in it: one file per group, placed by the span of its video. */
+export function groupList(files: readonly string[], groups: readonly Segment[][]): string {
+  const body = groups.map((g, i) => `file '${files[i]}'\nduration ${(g[g.length - 1].end - g[0].start).toFixed(6)}\n`).join("");
+  return `ffconcat version 1.0\n${body}`;
+}
+
+async function appendFiles(sources: readonly string[], target: string): Promise<void> {
+  for (const source of sources) await pipeline(createReadStream(source), createWriteStream(target, { flags: "a" }));
+}
+
+export function saveArgs(input: string, output: string, demuxer: "concat" | null = "concat"): string[] {
   return [
     "-hide_banner", "-loglevel", "error", "-nostdin", "-n",
-    "-f", "concat", "-i", list,
+    ...(demuxer ? ["-f", demuxer] : []), "-i", input,
     "-map", "0", "-c", "copy",
     "-movflags", "+faststart",
     "-f", "mp4", output,
@@ -91,16 +122,33 @@ export async function saveClip(r: SaveRequest): Promise<string> {
   const partial = path.join(folder, `.cliptool-${id}.partial`);
   const list = path.join(r.sessionDir, `concat-${id}.txt`);
   const journal = path.join(r.sessionDir, `partial-${id}.json`);
+  const joined: string[] = [];
   try {
     // Written first, so a crash during the save leaves a record that proves the partial is ours.
     writeFileSync(journal, JSON.stringify({ partial }));
-    writeFileSync(list, concatList(r.segments));
-    await runFfmpeg(r.ffmpeg, saveArgs(path.basename(list), partial), r.sessionDir, 120000);
+    const groups = contiguousGroups(r.segments);
+    let args: string[];
+    if (!r.segments[0].format.endsWith(AUDIO_FORMAT)) {
+      writeFileSync(list, concatList(r.segments));
+      args = saveArgs(path.basename(list), partial);
+    } else if (groups.length === 1) {
+      args = saveArgs(concatProtocolUrl(r.segments), partial, null);
+    } else {
+      for (let i = 0; i < groups.length; i++) {
+        const file = path.join(r.sessionDir, `join-${id}-${i}.ts`);
+        joined.push(file);
+        await appendFiles(groups[i].map((s) => path.join(r.sessionDir, s.file)), file);
+      }
+      writeFileSync(list, groupList(joined.map((f) => path.basename(f)), groups));
+      args = saveArgs(path.basename(list), partial);
+    }
+    await runFfmpeg(r.ffmpeg, args, r.sessionDir, 120000);
     if (statSync(partial).size === 0) throw new Error("FFmpeg wrote an empty file");
     return publish(partial, folder, name);
   } finally {
     const partialGone = tryRemove(partial);
     tryRemove(list);
+    joined.forEach(tryRemove);
     if (partialGone) tryRemove(journal);
   }
 }
